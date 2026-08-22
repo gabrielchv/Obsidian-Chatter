@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from typing import Any
+
+from chatter.agents.registry import AGENTS
+from chatter.config import Settings
+from chatter.llm.deepseek import DeepSeekClient
+from chatter.models import ChatMessage
+from chatter.skills.registry import load_skills, select_skills
+from chatter.vault.context import ToolContext
+from chatter.vault.read_tools import (
+    LIST_NOTES_SPEC,
+    READ_NOTE_SPEC,
+    SEARCH_VAULT_SPEC,
+    execute_list_notes,
+    execute_read_note,
+    execute_search_vault,
+)
+from chatter.vault.write_tools import (
+    APPEND_NOTE_SPEC,
+    CREATE_NOTE_SPEC,
+    EDIT_NOTE_SPEC,
+    execute_append_note,
+    execute_create_note,
+    execute_edit_note,
+)
+from chatter.web.academic import (
+    FETCH_PAPER_SPEC,
+    SEARCH_PAPERS_SPEC,
+    execute_fetch_paper,
+    execute_search_papers,
+)
+from chatter.web.fetch import FETCH_PAGE_SPEC, execute_fetch_page
+
+logger = logging.getLogger(__name__)
+
+_ALL_SPECS = [
+    LIST_NOTES_SPEC,
+    READ_NOTE_SPEC,
+    SEARCH_VAULT_SPEC,
+    CREATE_NOTE_SPEC,
+    APPEND_NOTE_SPEC,
+    EDIT_NOTE_SPEC,
+    FETCH_PAGE_SPEC,
+    SEARCH_PAPERS_SPEC,
+    FETCH_PAPER_SPEC,
+]
+SPECS_BY_NAME = {s["name"]: s for s in _ALL_SPECS}
+
+WRITE_TOOLS = {"create_note", "append_note", "edit_note"}
+
+_EXECUTORS = {
+    "list_notes": execute_list_notes,
+    "read_note": execute_read_note,
+    "search_vault": execute_search_vault,
+    "create_note": execute_create_note,
+    "append_note": execute_append_note,
+    "edit_note": execute_edit_note,
+    "fetch_page": execute_fetch_page,
+    "search_papers": execute_search_papers,
+    "fetch_paper": execute_fetch_paper,
+}
+
+
+def _summarize_result(result: dict, tool: str) -> str:
+    if tool == "search_vault":
+        n = len(result.get("results", []))
+        return f"{n} vault result(s)"
+    if tool == "read_note":
+        return f"note {result.get('path')} ({len(result.get('content', ''))} chars)"
+    if tool == "list_notes":
+        return f"{len(result.get('notes', []))} notes"
+    if tool == "fetch_page":
+        title = result.get("title") or result.get("url", "")
+        return f"page {title} ({len(result.get('text', ''))} chars)"
+    if tool in WRITE_TOOLS:
+        if result.get("error"):
+            return f"write failed: {result['error']}"
+        return (
+            f"{result['kind']} {result['path']} ({result.get('diff', '')}) "
+            f"commit {result.get('commit')}"
+        )
+    return json.dumps(result, ensure_ascii=False)[:200]
+
+
+async def execute_tool(name: str, args: dict, ctx: ToolContext, settings: Settings) -> dict:
+    fn = _EXECUTORS.get(name)
+    if fn is None:
+        return {"error": f"unknown tool: {name}"}
+    try:
+        if name in {"fetch_page", "search_papers", "fetch_paper"}:
+            return fn(args, settings)
+        return fn(args, ctx)
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+async def run_turn(
+    message: str,
+    history: list[ChatMessage],
+    client: DeepSeekClient,
+    ctx: ToolContext,
+    settings: Settings,
+    skills_dir: str | Path,
+    *,
+    model: str | None = None,
+    effort: str | None = None,
+    agent: str | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    spec = AGENTS.get(agent or "chat", AGENTS["chat"])
+    model = model or spec.model
+    effort = effort or spec.effort
+    skills = (
+        select_skills(load_skills(skills_dir), message) if spec.name == "chat" else []
+    )
+    system = spec.system_prompt(skills)
+    sources: list[dict] = []
+    _seen: set[str] = set()
+
+    input_items: list[dict] = [{"role": "system", "content": system}]
+    for h in history[-20:]:
+        input_items.append({"role": h.role.value, "content": h.content})
+    input_items.append({"role": "user", "content": message})
+
+    tools = [SPECS_BY_NAME[n] for n in spec.tools if n in SPECS_BY_NAME]
+    if spec.web_search and settings.web_search:
+        tools.append({"type": "web_search"})
+
+    for _ in range(spec.max_turns):
+        streamed = False
+        try:
+            async with client.stream(input_items, tools, model=model, effort=effort) as stream:
+                async for ev in DeepSeekClient.stream_events(stream):
+                    yield {"type": ev["type"], "content": ev["content"]}
+                resp = await stream.get_final_response()
+                streamed = True
+        except Exception:
+            logger.exception("DeepSeek streaming failed; falling back to non-streaming")
+            try:
+                resp = await client.create(input_items, tools, model=model, effort=effort)
+            except Exception as e2:
+                logger.exception("DeepSeek request failed")
+                yield {"type": "error", "content": f"DeepSeek request failed: {e2!r}"}
+                yield {"type": "done"}
+                return
+
+        output = list(getattr(resp, "output", []) or [])
+        function_calls = [o for o in output if getattr(o, "type", "") == "function_call"]
+
+        if function_calls:
+            input_items = output
+            for fc in function_calls:
+                name = getattr(fc, "name", "unknown")
+                args = client.parse_arguments(getattr(fc, "arguments", "{}"))
+                yield {"type": "tool_start", "tool": name, "arguments": args}
+                result = await execute_tool(name, args, ctx, settings)
+                yield {
+                    "type": "tool_result",
+                    "tool": name,
+                    "summary": _summarize_result(result, name),
+                    "result": result,
+                }
+                if not result.get("error"):
+                    if name == "search_papers":
+                        for p in result.get("papers", []):
+                            url = p.get("url", "")
+                            if url and url not in _seen:
+                                _seen.add(url)
+                                sources.append({"url": url, "title": p.get("title", "")})
+                    elif name == "fetch_paper":
+                        url = result.get("url", "")
+                        if url and url not in _seen:
+                            _seen.add(url)
+                            sources.append({"url": url, "title": result.get("title", "")})
+                    elif name == "fetch_page":
+                        url = result.get("url", "")
+                        if url and url not in _seen:
+                            _seen.add(url)
+                            sources.append({"url": url, "title": result.get("title", "") or url})
+                if name in WRITE_TOOLS and not result.get("error"):
+                    ctx.index.build(ctx.repo.root)
+                input_items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": getattr(fc, "call_id", "") or getattr(fc, "id", ""),
+                        "output": json.dumps(result, ensure_ascii=False),
+                    }
+                )
+            continue
+
+        text = client.assistant_text(output)
+        if text.strip() and not streamed:
+            yield {"type": "text", "content": text}
+        if sources:
+            yield {"type": "sources", "items": sources}
+        yield {"type": "done"}
+        return
+
+    yield {"type": "error", "content": f"stopped after {spec.max_turns} turns"}
+    yield {"type": "done"}
