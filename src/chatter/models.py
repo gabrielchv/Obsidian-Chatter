@@ -10,6 +10,12 @@ class Role(StrEnum):
     assistant = "assistant"
 
 
+class NoteKind(StrEnum):
+    created = "created"
+    appended = "appended"
+    edited = "edited"
+
+
 class ChatMessage(BaseModel):
     role: Role
     content: str
@@ -17,7 +23,7 @@ class ChatMessage(BaseModel):
 
 class NoteChange(BaseModel):
     path: str
-    kind: str  # created | appended | edited
+    kind: NoteKind
     before: str = ""
     after: str = ""
     commit: str = ""
