@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from chatter.agent.loop import run_turn
 from chatter.agents.registry import AGENTS
@@ -126,7 +126,7 @@ async def config(_: TokenDep) -> dict:
 
 class ChatRequest(BaseModel):
     message: str
-    history: list[ChatMessage] = []
+    history: list[ChatMessage] = Field(default_factory=list)
     model: str | None = None
     effort: str | None = None
     agent: str | None = None
