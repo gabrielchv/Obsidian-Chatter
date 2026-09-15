@@ -69,24 +69,46 @@ _EXECUTORS = {
 }
 
 
+def _summary_search_vault(result: dict) -> str:
+    n = len(result.get("results", []))
+    return f"{n} vault result(s)"
+
+
+def _summary_read_note(result: dict) -> str:
+    return f"note {result.get('path')} ({len(result.get('content', ''))} chars)"
+
+
+def _summary_list_notes(result: dict) -> str:
+    return f"{len(result.get('notes', []))} notes"
+
+
+def _summary_fetch_page(result: dict) -> str:
+    title = result.get("title") or result.get("url", "")
+    return f"page {title} ({len(result.get('text', ''))} chars)"
+
+
+def _summary_write(result: dict) -> str:
+    if result.get("error"):
+        return f"write failed: {result['error']}"
+    return (
+        f"{result['kind']} {result['path']} ({result.get('diff', '')}) "
+        f"commit {result.get('commit')}"
+    )
+
+
+_SUMMARIZERS = {
+    "search_vault": _summary_search_vault,
+    "read_note": _summary_read_note,
+    "list_notes": _summary_list_notes,
+    "fetch_page": _summary_fetch_page,
+    **dict.fromkeys(WRITE_TOOLS, _summary_write),
+}
+
+
 def _summarize_result(result: dict, tool: str) -> str:
-    if tool == "search_vault":
-        n = len(result.get("results", []))
-        return f"{n} vault result(s)"
-    if tool == "read_note":
-        return f"note {result.get('path')} ({len(result.get('content', ''))} chars)"
-    if tool == "list_notes":
-        return f"{len(result.get('notes', []))} notes"
-    if tool == "fetch_page":
-        title = result.get("title") or result.get("url", "")
-        return f"page {title} ({len(result.get('text', ''))} chars)"
-    if tool in WRITE_TOOLS:
-        if result.get("error"):
-            return f"write failed: {result['error']}"
-        return (
-            f"{result['kind']} {result['path']} ({result.get('diff', '')}) "
-            f"commit {result.get('commit')}"
-        )
+    fn = _SUMMARIZERS.get(tool)
+    if fn is not None:
+        return fn(result)
     return json.dumps(result, ensure_ascii=False)[:SUMMARY_MAX_CHARS]
 
 
