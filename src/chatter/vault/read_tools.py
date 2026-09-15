@@ -48,6 +48,11 @@ SEARCH_VAULT_SPEC = {
 
 
 def execute_list_notes(args: dict, ctx: ToolContext) -> dict:
+    """List every markdown note in the vault as a relative path.
+
+    Recurses the vault root and skips editor/metadata directories. Takes no
+    arguments. Returns `{"notes": [...]}`.
+    """
     notes = []
     root = ctx.repo.root
     for p in sorted(root.rglob("*.md")):
@@ -59,6 +64,12 @@ def execute_list_notes(args: dict, ctx: ToolContext) -> dict:
 
 
 def execute_read_note(args: dict, ctx: ToolContext) -> dict:
+    """Read the full content of one note by relative path.
+
+    `args["path"]` is resolved against the vault root and rejected if it escapes.
+    Returns `{"path", "content"}`, or `{"error": ...}` if the path is unsafe or
+    the note is missing.
+    """
     path = str(args.get("path", "")).strip()
     target = (ctx.repo.root / path).resolve()
     if not str(target).startswith(str(ctx.repo.root.resolve())):
@@ -69,6 +80,11 @@ def execute_read_note(args: dict, ctx: ToolContext) -> dict:
 
 
 def execute_search_vault(args: dict, ctx: ToolContext) -> dict:
+    """Hybrid semantic + keyword search over the vault index.
+
+    `args["query"]` is the free-text query; optional `args["k"]` bounds the result
+    count and is clamped to `MAX_SEARCH_RESULTS`. Returns `{"results": [...]}`.
+    """
     query = str(args.get("query", "")).strip()
     k = min(int(args.get("k", 5)), MAX_SEARCH_RESULTS)
     return {"results": ctx.index.search(query, k)}
