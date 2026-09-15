@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from chatter.models import NoteChange
+from chatter.models import NoteChange, NoteKind
 from chatter.vault.context import ToolContext
 
 FORBIDDEN_PARTS = {".obsidian", ".trash", "Templates", "copilot", ".git"}
@@ -135,7 +135,9 @@ def execute_create_note(args: dict, ctx: ToolContext) -> dict:
     rendered = _render(target, content, args.get("title"))
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(rendered, encoding="utf-8")
-    change = NoteChange(path=str(target.relative_to(ctx.repo.root)), kind="created", after=rendered)
+    change = NoteChange(
+        path=str(target.relative_to(ctx.repo.root)), kind=NoteKind.created, after=rendered
+    )
     return _commit(ctx, change)
 
 
@@ -155,7 +157,10 @@ def execute_append_note(args: dict, ctx: ToolContext) -> dict:
     after = before.rstrip() + section + "\n"
     target.write_text(after, encoding="utf-8")
     change = NoteChange(
-        path=str(target.relative_to(ctx.repo.root)), kind="appended", before=before, after=after
+        path=str(target.relative_to(ctx.repo.root)),
+        kind=NoteKind.appended,
+        before=before,
+        after=after,
     )
     return _commit(ctx, change)
 
@@ -183,6 +188,9 @@ def execute_edit_note(args: dict, ctx: ToolContext) -> dict:
     after = before.replace(old, new, 1)
     target.write_text(after, encoding="utf-8")
     change = NoteChange(
-        path=str(target.relative_to(ctx.repo.root)), kind="edited", before=before, after=after
+        path=str(target.relative_to(ctx.repo.root)),
+        kind=NoteKind.edited,
+        before=before,
+        after=after,
     )
     return _commit(ctx, change)
