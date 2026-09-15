@@ -22,7 +22,6 @@ class Settings(BaseSettings):
     app_token: str = ""
     vault_dir: str = "/tmp/vault"
 
-    max_agent_turns: int = 12
     max_fetch_bytes: int = 512_000
     web_search: bool = True
     embedding_model: str = "intfloat/multilingual-e5-small"
