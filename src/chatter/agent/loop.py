@@ -102,6 +102,30 @@ async def execute_tool(name: str, args: dict, ctx: ToolContext, settings: Settin
         return {"error": f"{type(e).__name__}: {e}"}
 
 
+def _collect_source(
+    name: str, result: dict, sources: list[dict], seen: set[str]
+) -> list[dict]:
+    if result.get("error"):
+        return sources
+    if name == "search_papers":
+        for p in result.get("papers", []):
+            url = p.get("url", "")
+            if url and url not in seen:
+                seen.add(url)
+                sources.append({"url": url, "title": p.get("title", "")})
+    elif name == "fetch_paper":
+        url = result.get("url", "")
+        if url and url not in seen:
+            seen.add(url)
+            sources.append({"url": url, "title": result.get("title", "")})
+    elif name == "fetch_page":
+        url = result.get("url", "")
+        if url and url not in seen:
+            seen.add(url)
+            sources.append({"url": url, "title": result.get("title", "") or url})
+    return sources
+
+
 async def run_turn(
     message: str,
     history: list[ChatMessage],
@@ -167,23 +191,7 @@ async def run_turn(
                     "summary": _summarize_result(result, name),
                     "result": result,
                 }
-                if not result.get("error"):
-                    if name == "search_papers":
-                        for p in result.get("papers", []):
-                            url = p.get("url", "")
-                            if url and url not in _seen:
-                                _seen.add(url)
-                                sources.append({"url": url, "title": p.get("title", "")})
-                    elif name == "fetch_paper":
-                        url = result.get("url", "")
-                        if url and url not in _seen:
-                            _seen.add(url)
-                            sources.append({"url": url, "title": result.get("title", "")})
-                    elif name == "fetch_page":
-                        url = result.get("url", "")
-                        if url and url not in _seen:
-                            _seen.add(url)
-                            sources.append({"url": url, "title": result.get("title", "") or url})
+                sources = _collect_source(name, result, sources, _seen)
                 if name in WRITE_TOOLS and not result.get("error"):
                     ctx.index.build(ctx.repo.root)
                 input_items.append(
