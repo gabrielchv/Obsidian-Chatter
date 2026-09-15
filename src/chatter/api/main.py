@@ -34,6 +34,7 @@ from chatter.vault.repo import VaultRepo
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SKILLS_DIR = REPO_ROOT / "skills"
 WEB_DIR = REPO_ROOT / "web"
+CONVERSATION_TITLE_MAX_LEN = 48
 
 
 class AppState:
@@ -153,7 +154,7 @@ async def chat(req: ChatRequest, _: TokenDep) -> StreamingResponse:
             try:
                 state.chats.get(cid)
             except FileNotFoundError:
-                cid = state.chats.create(req.message[:48])["id"]
+                cid = state.chats.create(req.message[:CONVERSATION_TITLE_MAX_LEN])["id"]
                 state.chats.append_message(cid, ChatMessage(role=Role.user, content=req.message))
         async for event in run_turn(
             req.message,
