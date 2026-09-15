@@ -14,6 +14,9 @@ import { Composer } from "./components/Composer";
 import { Sidebar } from "./components/Sidebar";
 import { KBPanel } from "./components/KBPanel";
 
+const DEFAULT_FLASH_MODEL = "deepseek-v4-flash";
+const DEFAULT_PRO_MODEL = "deepseek-v4-pro";
+
 export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem("chatter_token") ?? "");
   const [cfg, setCfg] = useState<ChatConfig | null>(null);
@@ -141,7 +144,7 @@ export default function App() {
           <Composer
             onSend={handleSend}
             busy={busy}
-            models={cfg?.models ?? { flash: cfg?.model ?? "deepseek-v4-flash", pro: "deepseek-v4-pro" }}
+            models={cfg?.models ?? { flash: cfg?.model ?? DEFAULT_FLASH_MODEL, pro: DEFAULT_PRO_MODEL }}
             efforts={cfg?.efforts ?? ["low", "high", "max"]}
             defaultEffort={cfg?.default_effort ?? "low"}
             agents={cfg?.agents ?? ["chat"]}
