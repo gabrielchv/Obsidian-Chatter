@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from chatter.vault.context import ToolContext
 
+MAX_SEARCH_RESULTS = 20
+
 LIST_NOTES_SPEC = {
     "type": "function",
     "name": "list_notes",
@@ -68,5 +70,5 @@ def execute_read_note(args: dict, ctx: ToolContext) -> dict:
 
 def execute_search_vault(args: dict, ctx: ToolContext) -> dict:
     query = str(args.get("query", "")).strip()
-    k = min(int(args.get("k", 5)), 20)
+    k = min(int(args.get("k", 5)), MAX_SEARCH_RESULTS)
     return {"results": ctx.index.search(query, k)}
