@@ -11,6 +11,8 @@ from chatter.vault.embeddings import EmbedderProtocol
 
 SKIP_DIRS = {".obsidian", ".trash", "Templates", "copilot", ".git", "node_modules", "Chats"}
 
+RRF_K = 60.0
+
 _WIKI_RE = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]*)?\]\]")
 _TAG_RE = re.compile(r"#([A-Za-z0-9_/\-]+)")
 
@@ -72,10 +74,9 @@ class VaultIndex:
         bm25_scores = np.asarray(self._bm25.get_scores(_tokenize(query)))
         bm25_pos = {idx: pos for pos, idx in enumerate(np.argsort(-bm25_scores))}
 
-        kk = 60.0
         fused: list[tuple[float, int]] = []
         for i in range(n):
-            r = 1.0 / (kk + dense_pos.get(i, n)) + 1.0 / (kk + bm25_pos.get(i, n))
+            r = 1.0 / (RRF_K + dense_pos.get(i, n)) + 1.0 / (RRF_K + bm25_pos.get(i, n))
             fused.append((r, i))
         fused.sort(key=lambda x: x[0], reverse=True)
 
