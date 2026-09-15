@@ -54,6 +54,11 @@ FETCH_PAPER_SPEC = {
 
 
 def _get_json(url: str, params: dict, timeout: float) -> dict | None:
+    """GET and decode JSON; return None on any failure.
+
+    Best-effort by design: callers (search_semantic_scholar) treat None as
+    "no results" so one unreachable API does not sink the whole search.
+    """
     try:
         r = httpx.get(
             url,
@@ -69,6 +74,12 @@ def _get_json(url: str, params: dict, timeout: float) -> dict | None:
 
 
 def _get_text(url: str, params: dict, timeout: float) -> str:
+    """GET and return response text, raising ValueError on failure.
+
+    Deliberately unlike _get_json: the original cause is preserved for
+    callers that report it. search_arxiv converts it to [], while
+    execute_fetch_paper surfaces the message to the model.
+    """
     try:
         r = httpx.get(
             url,
@@ -118,6 +129,11 @@ def _parse_atom(text: str) -> list[dict]:
 
 
 def search_arxiv(query: str, limit: int = 5, timeout: float = 20.0) -> list[dict]:
+    """Search arXiv; return [] if the request or XML parse fails.
+
+    Swallows _get_text's ValueError so sources can be aggregated: a failed
+    arXiv call still lets search_semantic_scholar contribute records.
+    """
     try:
         text = _get_text(
             "http://export.arxiv.org/api/query",
@@ -136,6 +152,7 @@ def search_semantic_scholar(query: str, limit: int = 5, timeout: float = 20.0) -
         timeout,
     )
     if not data:
+        # _get_json already swallowed the failure; None means "no results".
         return []
     records = []
     for paper in data.get("data", []) or []:
