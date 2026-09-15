@@ -38,6 +38,9 @@ from chatter.web.fetch import FETCH_PAGE_SPEC, execute_fetch_page
 
 logger = logging.getLogger(__name__)
 
+HISTORY_WINDOW = 20
+SUMMARY_MAX_CHARS = 200
+
 _ALL_SPECS = [
     LIST_NOTES_SPEC,
     READ_NOTE_SPEC,
@@ -84,7 +87,7 @@ def _summarize_result(result: dict, tool: str) -> str:
             f"{result['kind']} {result['path']} ({result.get('diff', '')}) "
             f"commit {result.get('commit')}"
         )
-    return json.dumps(result, ensure_ascii=False)[:200]
+    return json.dumps(result, ensure_ascii=False)[:SUMMARY_MAX_CHARS]
 
 
 async def execute_tool(name: str, args: dict, ctx: ToolContext, settings: Settings) -> dict:
@@ -122,7 +125,7 @@ async def run_turn(
     _seen: set[str] = set()
 
     input_items: list[dict] = [{"role": "system", "content": system}]
-    for h in history[-20:]:
+    for h in history[-HISTORY_WINDOW:]:
         input_items.append({"role": h.role.value, "content": h.content})
     input_items.append({"role": "user", "content": message})
 
