@@ -91,6 +91,12 @@ def _summarize_result(result: dict, tool: str) -> str:
 
 
 async def execute_tool(name: str, args: dict, ctx: ToolContext, settings: Settings) -> dict:
+    """Run one named tool with its parsed arguments.
+
+    Web tools (`fetch_page`, `search_papers`, `fetch_paper`) are called with
+    `settings`; all other tools are vault tools called with `ctx`. Returns the
+    tool's result dict, or `{"error": ...}` if the name is unknown or it raises.
+    """
     fn = _EXECUTORS.get(name)
     if fn is None:
         return {"error": f"unknown tool: {name}"}
@@ -138,6 +144,16 @@ async def run_turn(
     effort: str | None = None,
     agent: str | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
+    """Run a single agent turn, streaming events until the model stops.
+
+    Builds the prompt from `message`, the last `HISTORY_WINDOW` history items, the
+    resolved `agent` spec and its selected skills, then loops up to
+    `spec.max_turns`, executing each function call via `execute_tool` and
+    collecting citations with `_collect_source`.
+
+    Yields `text`, `reasoning`, `tool_start`, `tool_result`, `sources`, `error`
+    and `done` events; the generator ends on `done`.
+    """
     spec = AGENTS.get(agent or "chat", AGENTS["chat"])
     model = model or spec.model
     effort = effort or spec.effort
