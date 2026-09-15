@@ -58,12 +58,6 @@ class DeepSeekClient:
         )
         self.model = settings.deepseek_model
 
-    def function_tools(self, specs: list[dict]) -> list[dict]:
-        tools = list(specs)
-        if self.settings.web_search:
-            tools.append({"type": "web_search"})
-        return tools
-
     async def create(
         self,
         input_items: list[dict],
