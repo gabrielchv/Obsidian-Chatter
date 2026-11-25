@@ -89,3 +89,90 @@ def test_path_escape_refused(ctx: ToolContext):
     res = execute_read_note({"path": "../../etc/passwd"}, ctx)
     assert res["error"]
 
+
+
+# --- read_note containment -------------------------------------------------
+#
+# A bare `startswith` on the resolved path has two holes: no separator boundary
+# (a sibling dir whose name extends the root name passes) and no notion of which
+# file inside the vault is being read (`.git/config` holds the clone URL, which
+# carries the vault PAT).
+
+def _ctx_with_root(root: Path) -> ToolContext:
+    repo = VaultRepo("", "", "main", str(root))
+    index = VaultIndex(DummyEmbedder(dim=16))
+    return ToolContext(index=index, repo=repo, change_log=ChangeLog(repo))
+
+
+@pytest.fixture()
+def vault_root(tmp_path: Path) -> Path:
+    root = tmp_path / "vault"
+    (root / "notes").mkdir(parents=True)
+    (root / "notes" / "ok.md").write_text("# ok\n", encoding="utf-8")
+    (root / ".git").mkdir()
+    (root / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://pat@github.com/u/v.git\n', encoding="utf-8"
+    )
+    return root
+
+
+def test_read_note_reads_a_normal_note(vault_root):
+    ctx = _ctx_with_root(vault_root)
+    assert execute_read_note({"path": "notes/ok.md"}, ctx) == {
+        "path": "notes/ok.md",
+        "content": "# ok\n",
+    }
+
+
+def test_read_note_refuses_the_git_config_that_holds_the_token(vault_root):
+    ctx = _ctx_with_root(vault_root)
+    result = execute_read_note({"path": ".git/config"}, ctx)
+    assert "error" in result
+    assert "pat@github" not in str(result)
+
+
+def test_read_note_refuses_a_sibling_directory_sharing_the_root_prefix(tmp_path, vault_root):
+    sibling = tmp_path / "vault-private"
+    sibling.mkdir()
+    (sibling / "secret.md").write_text("SECRET", encoding="utf-8")
+
+    ctx = _ctx_with_root(vault_root)
+    result = execute_read_note({"path": "../vault-private/secret.md"}, ctx)
+    assert result["error"] == "path escapes the vault"
+
+
+def test_read_note_refuses_absolute_paths_outside_the_vault(vault_root):
+    ctx = _ctx_with_root(vault_root)
+    assert execute_read_note({"path": "/etc/passwd"}, ctx)["error"] == "path escapes the vault"
+
+
+def test_read_note_refuses_an_escape_hidden_after_a_valid_prefix(vault_root):
+    ctx = _ctx_with_root(vault_root)
+    assert "error" in execute_read_note({"path": "notes/../../outside.md"}, ctx)
+
+
+def test_read_note_requires_a_path(vault_root):
+    ctx = _ctx_with_root(vault_root)
+    assert execute_read_note({"path": "   "}, ctx)["error"] == "path is required"
+
+
+# --- search_vault k clamping ----------------------------------------------
+
+class _RecordingIndex:
+    def __init__(self) -> None:
+        self.k = None
+
+    def search(self, query: str, k: int):
+        self.k = k
+        return []
+
+
+@pytest.mark.parametrize("requested,expected", [(-1, 1), (0, 1), (1, 1), (5, 5), (500, 20)])
+def test_search_vault_clamps_k_at_both_ends(requested, expected):
+    from chatter.vault.read_tools import execute_search_vault
+
+    index = _RecordingIndex()
+    repo = object.__new__(VaultRepo)
+    ctx = ToolContext(index=index, repo=repo, change_log=object.__new__(ChangeLog))
+    execute_search_vault({"query": "x", "k": requested}, ctx)
+    assert index.k == expected

@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from chatter.vault.context import ToolContext
 
 MAX_SEARCH_RESULTS = 20
+
+# Directories under the vault root that hold configuration rather than notes.
+# `.git/config` is the important one: the vault repo is cloned with the PAT in
+# the remote URL, so it stores the token verbatim. `.obsidian/plugins/*/data.json`
+# commonly holds plugin API keys.
+FORBIDDEN_PARTS = {".obsidian", ".trash", "Templates", "copilot", ".git"}
 
 LIST_NOTES_SPEC = {
     "type": "function",
@@ -63,17 +71,49 @@ def execute_list_notes(args: dict, ctx: ToolContext) -> dict:
     return {"notes": notes}
 
 
+def _resolve_note(ctx: ToolContext, path: str) -> Path | str:
+    """Resolve `path` inside the vault, or return an error message.
+
+    Two things a bare `startswith` on the resolved path does not do:
+
+    - it has no separator boundary, so a sibling directory whose name extends
+      the root's name passes (`/tmp/vault` accepts `/tmp/vault-private/...`);
+    - it says nothing about *which* file inside the vault is being read, so
+      `.git/config` — where the clone URL with the vault token lives — reads
+      back like any note.
+
+    `relative_to` establishes real containment and `FORBIDDEN_PARTS` mirrors the
+    rule the write tools already apply.
+    """
+    raw = str(path).strip()
+    if not raw:
+        return "path is required"
+
+    root = ctx.repo.root.resolve()
+    target = (ctx.repo.root / raw).resolve()
+
+    try:
+        relative = target.relative_to(root)
+    except ValueError:
+        return "path escapes the vault"
+
+    if any(part in FORBIDDEN_PARTS for part in relative.parts):
+        return f"refusing to read from {relative.parts[0]}"
+
+    return target
+
+
 def execute_read_note(args: dict, ctx: ToolContext) -> dict:
     """Read the full content of one note by relative path.
 
-    `args["path"]` is resolved against the vault root and rejected if it escapes.
-    Returns `{"path", "content"}`, or `{"error": ...}` if the path is unsafe or
-    the note is missing.
+    `args["path"]` is resolved against the vault root and rejected if it escapes
+    or lands in a configuration directory. Returns `{"path", "content"}`, or
+    `{"error": ...}` if the path is unsafe or the note is missing.
     """
     path = str(args.get("path", "")).strip()
-    target = (ctx.repo.root / path).resolve()
-    if not str(target).startswith(str(ctx.repo.root.resolve())):
-        return {"error": "path escapes the vault"}
+    target = _resolve_note(ctx, path)
+    if isinstance(target, str):
+        return {"error": target}
     if not target.is_file():
         return {"error": f"note not found: {path}"}
     return {"path": path, "content": target.read_text(encoding="utf-8")}
@@ -86,5 +126,12 @@ def execute_search_vault(args: dict, ctx: ToolContext) -> dict:
     count and is clamped to `MAX_SEARCH_RESULTS`. Returns `{"results": [...]}`.
     """
     query = str(args.get("query", "")).strip()
-    k = min(int(args.get("k", 5)), MAX_SEARCH_RESULTS)
+    # Clamp both ends. An upper bound alone let `k=-1` through, and Python reads
+    # a negative slice as "all but the last n", so one call could return nearly
+    # the whole vault — with up to 1600 chars of note text per result.
+    try:
+        requested = int(args.get("k", 5))
+    except (TypeError, ValueError):
+        requested = 5
+    k = max(1, min(requested, MAX_SEARCH_RESULTS))
     return {"results": ctx.index.search(query, k)}
