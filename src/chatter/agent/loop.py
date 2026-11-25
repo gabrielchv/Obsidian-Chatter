@@ -217,7 +217,14 @@ async def run_turn(
         function_calls = [o for o in output if getattr(o, "type", "") == "function_call"]
 
         if function_calls:
-            input_items = output
+            # Extend, do not replace. The Responses API is stateless on this
+            # client (llm/deepseek.py sends no `previous_response_id`), so the
+            # whole conversation has to travel in `input` on every request.
+            # `input_items = output` sent back only the model's own function
+            # calls and their results: the system prompt, the prior turns and
+            # the user's question were absent from the second request onward,
+            # so any multi-tool turn ran without its instructions or context.
+            input_items = [*input_items, *output]
             for fc in function_calls:
                 name = getattr(fc, "name", "unknown")
                 args = client.parse_arguments(getattr(fc, "arguments", "{}"))
