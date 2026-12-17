@@ -113,6 +113,16 @@ class VaultRepo:
             raise VaultError("no git repo to undo")
         if self._count_commits() < 2:
             raise VaultError("nothing to revert")
+        # Undo is "revert the last thing chatter did", not "revert HEAD". The
+        # vault is a shared repo: a change pulled from another device can be the
+        # current HEAD, and reverting that on the user's behalf would undo an
+        # edit they made elsewhere. Only a commit whose message is chatter's own
+        # (`chatter: ...`) is eligible.
+        subject = self._run(["git", "log", "-1", "--format=%s"]).strip()
+        if not subject.startswith("chatter:"):
+            raise VaultError(
+                f"the latest commit is not a chatter commit ({subject!r}); refusing to revert it"
+            )
         self._run(["git", "revert", "--no-edit", "HEAD"])
         self._run(["git", "push"])
         return self._head()

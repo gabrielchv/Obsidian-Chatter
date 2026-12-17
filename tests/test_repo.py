@@ -109,3 +109,17 @@ def test_clone_failure_message_does_not_contain_the_token():
 
     assert token not in message
     assert "***" in message
+
+
+def test_undo_refuses_to_revert_a_commit_chatter_did_not_make(tmp_path: Path, remote: Path):
+    """The vault is shared; a commit pulled from another device can be HEAD, and
+    undo must not revert someone else's edit."""
+    r = _clone(f"file://{remote}", tmp_path / "a")
+    (r.root / "theirs.md").write_text("made elsewhere\n", encoding="utf-8")
+    # A commit not made by chatter (no `chatter:` prefix).
+    r._run(["git", "add", "-A"])
+    r._run(["git", "-c", "user.name=other", "-c", "user.email=o@o", "commit", "-m", "edit from laptop"])
+    r._run(["git", "push"])
+
+    with pytest.raises(VaultError, match="not a chatter commit"):
+        r.revert_last()
