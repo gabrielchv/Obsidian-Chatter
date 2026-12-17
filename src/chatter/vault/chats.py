@@ -43,7 +43,13 @@ class ChatStore:
             raise FileNotFoundError(chat_id)
         fm, body = self._read(path)
         fm["updated"] = datetime.now().isoformat(timespec="seconds")
-        body = f"{body.rstrip()}\n\n**{message.role}**: {message.content}\n"
+        # Escape block markers inside the content. A message that quotes
+        # "\n\n**user**:" (e.g. an assistant replying about this format, or a
+        # pasted chat) would otherwise be split into extra messages on read.
+        safe = message.content.replace("\n\n**user**:", "\n\n\\**user**:").replace(
+            "\n\n**assistant**:", "\n\n\\**assistant**:"
+        )
+        body = f"{body.rstrip()}\n\n**{message.role}**: {safe}\n"
         self._write(path, fm, body)
         self.repo.commit_and_push(f"chatter: chat {chat_id}")
         return self.get(chat_id)
@@ -74,7 +80,10 @@ class ChatStore:
             m = _BLOCK_RE.match(block)
             if not m:
                 continue
-            messages.append(ChatMessage(role=Role(m.group(1)), content=m.group(2).rstrip()))
+            text = m.group(2).rstrip().replace("\n\n\\**user**:", "\n\n**user**:").replace(
+                "\n\n\\**assistant**:", "\n\n**assistant**:"
+            )
+            messages.append(ChatMessage(role=Role(m.group(1)), content=text))
         return {"id": chat_id, "title": fm.get("title"), "messages": messages}
 
     def delete(self, chat_id: str) -> None:

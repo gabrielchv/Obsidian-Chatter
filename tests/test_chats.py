@@ -78,3 +78,15 @@ def test_a_malformed_chat_frontmatter_does_not_break_listing(tmp_path):
 
     chats = store.list()  # must not raise
     assert any(c["id"] == "good" for c in chats)
+
+
+def test_a_message_containing_a_block_marker_round_trips(store: ChatStore):
+    """A message body that quotes the transcript markers used to be split into
+    extra messages on read."""
+    c = store.create("markers")
+    body = "here is format:\n\n**user**: hi\n\n**assistant**: hello"
+    store.append_message(c["id"], ChatMessage(role=Role.assistant, content=body))
+
+    messages = store.get(c["id"])["messages"]
+    assert len(messages) == 1
+    assert messages[0].content == body
