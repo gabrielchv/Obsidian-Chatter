@@ -107,3 +107,14 @@ def test_chat_persists_user_message_on_existing_conversation(monkeypatch):
     roles = [(m["role"], m["content"]) for m in messages]
     assert ("user", "hello question") in roles
     assert ("assistant", "answer") in roles
+
+
+def test_missing_app_token_fails_closed(monkeypatch):
+    """An unset APP_TOKEN used to disable auth entirely, exposing every endpoint
+    (vault notes, chat with write tools, undo) to anyone who could reach it."""
+    from chatter.api import main as api_main
+
+    monkeypatch.setattr(api_main, "get_settings", lambda: type("S", (), {"app_token": ""})())
+
+    r = client.get("/notes", headers={"Authorization": "Bearer anything"})
+    assert r.status_code == 503

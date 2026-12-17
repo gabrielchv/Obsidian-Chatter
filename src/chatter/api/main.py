@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Annotated
@@ -54,11 +55,23 @@ state = AppState()
 
 def require_token(request: Request) -> None:
     settings = get_settings()
+
+    # Fail closed. An unset `APP_TOKEN` used to disable authentication entirely,
+    # so a misnamed secret or a blank `.env` exposed the vault: /notes returns
+    # note bodies, POST /chat drives the model key and the write tools (which
+    # commit and push), POST /undo reverts commits. A missing credential is a
+    # configuration error, not permission to proceed.
     if not settings.app_token:
-        return
-    if request.headers.get("authorization") == f"Bearer {settings.app_token}":
-        return
-    raise HTTPException(status_code=401, detail="unauthorized")
+        raise HTTPException(
+            status_code=503,
+            detail="APP_TOKEN is not configured; refusing to serve unauthenticated",
+        )
+
+    presented = request.headers.get("authorization", "")
+    expected = f"Bearer {settings.app_token}"
+    # Constant-time comparison so a wrong token leaks neither contents nor length.
+    if not hmac.compare_digest(presented, expected):
+        raise HTTPException(status_code=401, detail="unauthorized")
 
 
 async def ensure_state() -> None:

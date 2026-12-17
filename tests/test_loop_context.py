@@ -14,8 +14,6 @@ from __future__ import annotations
 import asyncio
 import types
 
-import pytest
-
 from chatter.agent import loop as loop_mod
 from chatter.agent.loop import run_turn
 from chatter.config import get_settings
