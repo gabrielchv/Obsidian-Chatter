@@ -157,7 +157,11 @@ async def chat(req: ChatRequest, _: TokenDep) -> StreamingResponse:
         raise HTTPException(status_code=500, detail="vault not configured")
     skills_dir = SKILLS_DIR if SKILLS_DIR.exists() else REPO_ROOT
     model = resolve_model(req.model, "") if req.model else None
-    effort = validate_effort(req.effort) if req.effort else None
+    try:
+        effort = validate_effort(req.effort) if req.effort else None
+    except ValueError as err:
+        # An unknown effort is a client error, not a server fault.
+        raise HTTPException(status_code=400, detail=str(err)) from err
 
     async def gen() -> AsyncGenerator[str, None]:
         yield sse(event_start())
@@ -237,6 +241,10 @@ async def get_conversation(chat_id: str, _: TokenDep) -> dict:
         chat = state.chats.get(chat_id)
     except FileNotFoundError as err:
         raise HTTPException(status_code=404, detail="conversation not found") from err
+    except ValueError as err:
+        # ChatStore rejects an id containing `..` or `/` with ValueError; that is
+        # a bad request, not a 500.
+        raise HTTPException(status_code=400, detail=str(err)) from err
     return {
         "id": chat["id"],
         "title": chat["title"],
@@ -247,7 +255,10 @@ async def get_conversation(chat_id: str, _: TokenDep) -> dict:
 @app.delete("/conversations/{chat_id}")
 async def delete_conversation(chat_id: str, _: TokenDep) -> dict:
     await ensure_state()
-    state.chats.delete(chat_id)
+    try:
+        state.chats.delete(chat_id)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
     return {"ok": True}
 
 
@@ -269,7 +280,10 @@ async def note(path: str, _: TokenDep) -> dict:
 @app.get("/gitlog")
 async def gitlog(_: TokenDep, limit: int = 20) -> dict:
     await ensure_state()
-    return {"commits": state.repo.git_log(limit)}
+    # `git log -n <n>`: a negative or zero limit lists the whole history, so the
+    # 20-entry default was not a cap at all. Clamp to [1, 200].
+    bounded = max(1, min(limit, 200))
+    return {"commits": state.repo.git_log(bounded)}
 
 
 if WEB_DIR.is_dir():

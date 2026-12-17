@@ -118,3 +118,32 @@ def test_missing_app_token_fails_closed(monkeypatch):
 
     r = client.get("/notes", headers={"Authorization": "Bearer anything"})
     assert r.status_code == 503
+
+
+def test_unknown_effort_is_400_not_500():
+    """`validate_effort` raised ValueError out of the route, which FastAPI turns
+    into a 500 — a client error reported as a server fault."""
+    r = client.post("/chat", headers=AUTH, json={"message": "hi", "effort": "bogus"})
+    assert r.status_code == 400
+
+
+def test_traversal_conversation_id_is_400_not_500():
+    r = client.get("/conversations/%2E%2E", headers=AUTH)
+    assert r.status_code == 400
+
+
+def test_gitlog_limit_is_clamped(monkeypatch):
+    from chatter.api import main as api_main
+
+    assert client.get("/config", headers=AUTH).status_code == 200
+    captured = {}
+
+    def fake_git_log(limit):
+        captured["limit"] = limit
+        return []
+
+    monkeypatch.setattr(api_main.state.repo, "git_log", fake_git_log)
+    client.get("/gitlog?limit=-1", headers=AUTH)
+    assert captured["limit"] == 1
+    client.get("/gitlog?limit=1000000", headers=AUTH)
+    assert captured["limit"] == 200

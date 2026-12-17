@@ -123,7 +123,12 @@ def execute_read_note(args: dict, ctx: ToolContext) -> dict:
         return {"error": target}
     if not target.is_file():
         return {"error": f"note not found: {path}"}
-    return {"path": path, "content": target.read_text(encoding="utf-8")}
+    try:
+        return {"path": path, "content": target.read_text(encoding="utf-8")}
+    except UnicodeDecodeError:
+        # A file under the vault that is not UTF-8 (an image, a binary) would
+        # raise through the route as a 500. It is simply not a readable note.
+        return {"error": f"note is not valid UTF-8 text: {path}"}
 
 
 def execute_search_vault(args: dict, ctx: ToolContext) -> dict:
