@@ -62,12 +62,19 @@ def execute_list_notes(args: dict, ctx: ToolContext) -> dict:
     arguments. Returns `{"notes": [...]}`.
     """
     notes = []
-    root = ctx.repo.root
+    root = ctx.repo.root.resolve()
     for p in sorted(root.rglob("*.md")):
         parts = p.relative_to(root).parts
         if any(part in {".obsidian", ".trash", "Templates", "copilot", ".git"} for part in parts):
             continue
-        notes.append(str(p.relative_to(root)))
+        # `rglob` follows symlinks; a link pointing outside the vault must not be
+        # listed (and would otherwise be indexed too — see VaultIndex.build).
+        try:
+            resolved = p.resolve()
+            resolved.relative_to(root)
+        except (ValueError, OSError):
+            continue
+        notes.append(str(resolved.relative_to(root)))
     return {"notes": notes}
 
 

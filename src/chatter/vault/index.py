@@ -41,7 +41,7 @@ class VaultIndex:
         self._bm25: BM25Okapi | None = None
 
     def build(self, root: str | Path) -> int:
-        root = Path(root)
+        root = Path(root).resolve()
         self.chunks = []
         self.texts = []
         seq = 0
@@ -49,11 +49,21 @@ class VaultIndex:
             parts = p.relative_to(root).parts
             if any(part in SKIP_DIRS for part in parts):
                 continue
+            # `rglob` follows symlinks. A vault repo can carry a symlink (git
+            # stores them as symlinks), and a link to a file outside the vault
+            # was indexed and returned by `search_vault` even though `read_note`
+            # refuses it. Containment is the same rule: resolve, and require the
+            # target to stay inside `root`.
             try:
-                src = p.read_text(encoding="utf-8")
+                resolved = p.resolve()
+                resolved.relative_to(root)
+            except (ValueError, OSError):
+                continue
+            try:
+                src = resolved.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            rel = str(p.relative_to(root))
+            rel = str(resolved.relative_to(root))
             for chunk in chunk_markdown(src, rel):
                 chunk.seq = seq
                 seq += 1

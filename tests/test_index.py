@@ -43,3 +43,35 @@ def test_hybrid_search_finds_relevant_note(tmp_path):
 def test_search_respects_k(tmp_path):
     index = _make_vault(tmp_path)
     assert len(index.search("sql", k=1)) == 1
+
+
+def test_index_skips_a_symlink_that_points_outside_the_vault(tmp_path):
+    """`rglob` follows symlinks. A link the vault repo carries could point at a
+    file outside the vault; it must not be indexed, or `search_vault` would return
+    content `read_note` refuses to read."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret = outside / "id_rsa.md"
+    secret.write_text("TOPSECRET_PRIVATE_KEY_MATERIAL", encoding="utf-8")
+
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (vault / "ok.md").write_text("# Ok\n\nplain note", encoding="utf-8")
+    (vault / "leak.md").symlink_to(secret)
+
+    from chatter.vault.index import VaultIndex
+
+    class FakeEmbedder:
+        def encode_passages(self, texts):
+            import numpy as np
+
+            return np.zeros((len(texts), 4))
+        def encode_query(self, q):
+            import numpy as np
+
+            return np.zeros(4)
+
+    index = VaultIndex(FakeEmbedder())
+    index.build(vault)
+
+    assert all("TOPSECRET" not in t for t in index.texts)
