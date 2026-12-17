@@ -176,3 +176,23 @@ def test_search_vault_clamps_k_at_both_ends(requested, expected):
     ctx = ToolContext(index=index, repo=repo, change_log=object.__new__(ChangeLog))
     execute_search_vault({"query": "x", "k": requested}, ctx)
     assert index.k == expected
+
+
+def test_write_tools_work_when_the_vault_root_is_a_symlink(tmp_path):
+    """`VAULT_DIR` is often a symlink (e.g. /tmp/vaultlink -> /data/vault, or the
+    macOS /tmp -> /private/tmp). Containment compared the resolved target against
+    the *unresolved* root and rejected every path."""
+    real = tmp_path / "real-vault"
+    (real / "notes").mkdir(parents=True)
+    link = tmp_path / "vaultlink"
+    link.symlink_to(real)
+
+    repo = VaultRepo("", "", "main", str(link))
+    ctx = ToolContext(index=None, repo=repo, change_log=ChangeLog(repo))
+
+    result = execute_create_note(
+        {"path": "notes/new", "content": "hello", "title": "New"}, ctx
+    )
+
+    assert "error" not in result, result
+    assert (real / "notes" / "new.md").is_file()

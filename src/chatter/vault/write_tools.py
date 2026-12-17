@@ -77,14 +77,26 @@ def _safe_path(ctx: ToolContext, path: str) -> Path:
     path = str(path).strip()
     if not path.endswith(".md"):
         path += ".md"
-    raw = ctx.repo.root / path
-    target = raw.resolve()
-    if not str(target).startswith(str(ctx.repo.root.resolve())):
-        raise ValueError("path escapes the vault")
-    parts = target.relative_to(ctx.repo.root).parts
-    if any(part in FORBIDDEN_PARTS for part in parts):
-        raise ValueError(f"refusing to write into {parts[0]}")
+    # Resolve the root too. `target.relative_to(unresolved root)` raises for
+    # every path when `VAULT_DIR` is (or contains) a symlink — e.g.
+    # /tmp/vaultlink -> /data/vault, or /tmp on macOS — so every write failed
+    # with "not in the subpath", while read_note (which resolves the root) worked.
+    # The `startswith` check had no separator boundary; `relative_to` is the real
+    # containment test.
+    root = ctx.repo.root.resolve()
+    target = (ctx.repo.root / path).resolve()
+    try:
+        relative = target.relative_to(root)
+    except ValueError:
+        raise ValueError("path escapes the vault") from None
+    if any(part in FORBIDDEN_PARTS for part in relative.parts):
+        raise ValueError(f"refusing to write into {relative.parts[0]}")
     return target
+
+
+def _relative(ctx: ToolContext, target: Path) -> str:
+    """`target` relative to the resolved vault root (the change-log key)."""
+    return str(target.resolve().relative_to(ctx.repo.root.resolve()))
 
 
 def _render(path: Path, content: str, title: str | None, extra_fm: dict | None = None) -> str:
@@ -136,7 +148,7 @@ def execute_create_note(args: dict, ctx: ToolContext) -> dict:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(rendered, encoding="utf-8")
     change = NoteChange(
-        path=str(target.relative_to(ctx.repo.root)), kind=NoteKind.created, after=rendered
+        path=_relative(ctx, target), kind=NoteKind.created, after=rendered
     )
     return _commit(ctx, change)
 
@@ -157,7 +169,7 @@ def execute_append_note(args: dict, ctx: ToolContext) -> dict:
     after = before.rstrip() + section + "\n"
     target.write_text(after, encoding="utf-8")
     change = NoteChange(
-        path=str(target.relative_to(ctx.repo.root)),
+        path=_relative(ctx, target),
         kind=NoteKind.appended,
         before=before,
         after=after,
@@ -188,7 +200,7 @@ def execute_edit_note(args: dict, ctx: ToolContext) -> dict:
     after = before.replace(old, new, 1)
     target.write_text(after, encoding="utf-8")
     change = NoteChange(
-        path=str(target.relative_to(ctx.repo.root)),
+        path=_relative(ctx, target),
         kind=NoteKind.edited,
         before=before,
         after=after,
