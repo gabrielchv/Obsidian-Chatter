@@ -82,12 +82,22 @@ class VaultIndex:
         dense_scores = (self._vecs @ qv).astype(float)
         dense_pos = {idx: pos for pos, idx in enumerate(np.argsort(-dense_scores))}
         bm25_scores = np.asarray(self._bm25.get_scores(_tokenize(query)))
-        bm25_pos = {idx: pos for pos, idx in enumerate(np.argsort(-bm25_scores))}
+        # Only chunks that actually match (score > 0) get a BM25 rank. Ranking
+        # every chunk — including the zeros, in unstable-quicksort order — gave
+        # irrelevant chunks RRF mass from a rank that meant "did not match".
+        bm25_pos = {
+            int(idx): pos
+            for pos, idx in enumerate(np.argsort(-bm25_scores))
+            if bm25_scores[idx] > 0
+        }
 
         fused: list[tuple[float, int]] = []
         for i in range(n):
-            r = 1.0 / (RRF_K + dense_pos.get(i, n)) + 1.0 / (RRF_K + bm25_pos.get(i, n))
-            fused.append((r, i))
+            dense_term = 1.0 / (RRF_K + dense_pos.get(i, n))
+            # No BM25 match means no BM25 contribution. Falling back to rank `n`
+            # still awarded 1/(60+n) to a chunk the query does not contain.
+            bm25_term = 1.0 / (RRF_K + bm25_pos[i]) if i in bm25_pos else 0.0
+            fused.append((dense_term + bm25_term, i))
         fused.sort(key=lambda x: x[0], reverse=True)
 
         out = []

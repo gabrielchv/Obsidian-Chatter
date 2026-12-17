@@ -75,3 +75,31 @@ def test_index_skips_a_symlink_that_points_outside_the_vault(tmp_path):
     index.build(vault)
 
     assert all("TOPSECRET" not in t for t in index.texts)
+
+
+def test_bm25_only_ranks_chunks_that_actually_match(tmp_path):
+    """A zero BM25 score used to receive a rank (and RRF mass) in arbitrary
+    order. Only a positive score is a match."""
+    import numpy as np
+
+    (tmp_path / "a.md").write_text("# A\n\nkettlebell swings every morning.\n")
+    (tmp_path / "b.md").write_text("# B\n\nzzzz qqqq unrelated content here.\n")
+    # Enough filler documents that BM25's IDF is positive (with two docs every
+    # term appears in at least half the corpus and scores zero).
+    for i in range(8):
+        (tmp_path / f"filler{i}.md").write_text(f"# F{i}\n\nunrelated filler text {i}\n")
+
+    index = VaultIndex(DummyEmbedder(dim=64))
+    index.build(str(tmp_path))
+
+    results = index.search("kettlebell", k=2)
+    assert results[0]["path"] == "a.md"
+
+    # The unrelated note has no BM25 match, so its only contribution is dense.
+    qv = index.embedder.encode_query("kettlebell")
+    dense = (index._vecs @ qv).astype(float)
+    order = np.argsort(-dense)
+    dense_pos = {int(idx): pos for pos, idx in enumerate(order)}
+    b_idx = index.texts.index(next(t for t in index.texts if "zzzz" in t))
+    expected = 1.0 / (60.0 + dense_pos[b_idx])
+    assert abs(results[1]["score"] - round(expected, 4)) < 1e-3
