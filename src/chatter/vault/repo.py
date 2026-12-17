@@ -170,6 +170,18 @@ class VaultRepo:
         except ValueError:
             return 0
 
+    def _redact(self, text: str) -> str:
+        """Replace the vault token with a placeholder wherever it appears.
+
+        `auth_url` embeds the PAT in the clone URL, and `_run` puts the whole
+        argv into the VaultError message on failure — so a failed clone raised
+        `git clone https://<PAT>@github.com/... failed`, which uvicorn logs and
+        a caller returning `str(e)` would hand to the client.
+        """
+        if not self.token:
+            return text
+        return text.replace(self.token, "***")
+
     def _run(self, args: list[str], ok_error: bool = False, timeout: int = 120) -> str:
         env = {**os.environ, **GIT_ENV}
         proc = subprocess.run(
@@ -177,6 +189,6 @@ class VaultRepo:
         )
         if proc.returncode != 0 and not ok_error:
             raise VaultError(
-                f"git {' '.join(args)} failed: {proc.stderr.strip()[:400]}"
+                self._redact(f"git {' '.join(args)} failed: {proc.stderr.strip()[:400]}")
             )
         return proc.stdout

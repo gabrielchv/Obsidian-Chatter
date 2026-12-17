@@ -83,3 +83,29 @@ def test_dev_mode_without_git(tmp_path: Path):
     assert repo.commit_and_push("x") == "local"
     with pytest.raises(VaultError):
         repo.revert_last()
+
+
+def test_clone_failure_message_does_not_contain_the_token():
+    """`auth_url` embeds the PAT in the argv, and `_run` puts the argv into the
+    error message — so a failed clone used to leak the token into logs."""
+    import tempfile
+
+    from chatter.vault.repo import VaultError, VaultRepo
+
+    token = "[redacted]"
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = VaultRepo(
+            "https://github.com/nonexistent-xyz-abc/private-vault.git",
+            token,
+            "main",
+            f"{tmp}/vault",
+        )
+        try:
+            repo.clone_or_pull()
+        except VaultError as error:
+            message = str(error)
+        else:
+            raise AssertionError("expected the clone to fail")
+
+    assert token not in message
+    assert "***" in message
