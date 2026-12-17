@@ -21,6 +21,12 @@ class ChangeLog:
         with open(self.path, "a", encoding="utf-8") as f:
             f.write(json.dumps(change.model_dump(), ensure_ascii=False) + "\n")
 
+    def _write_all(self, entries: list[dict]) -> None:
+        self.path.write_text(
+            "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries),
+            encoding="utf-8",
+        )
+
     def list(self) -> list[dict]:
         if not self.path.exists():
             return []
@@ -39,10 +45,17 @@ class ChangeLog:
         The change log records the commit sha for each note change, so revert
         that one; fall back to the latest chatter commit if the log is empty.
         """
-        for change in reversed(self.list()):
-            sha = change.get("commit")
+        entries = self.list()
+        for index in range(len(entries) - 1, -1, -1):
+            sha = entries[index].get("commit")
             if sha:
                 head = self.repo.revert_commit(sha)
+                # The change is undone; dropping its entry makes a second undo
+                # revert the previous change instead of trying to revert the
+                # same commit twice (which fails in git). Drop the entry that
+                # was actually reverted, not merely the last one.
+                entries.pop(index)
+                self._write_all(entries)
                 return {"ok": True, "head": head}
         head = self.repo.revert_last()
         return {"ok": True, "head": head}

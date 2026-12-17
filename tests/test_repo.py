@@ -148,3 +148,23 @@ def test_undo_reverts_the_last_note_change_not_a_chat_commit(tmp_path: Path, rem
     # The note edit was reverted; the chat file is still present.
     assert not (r.root / "note.md").exists()
     assert (r.root / "Chats" / "c1.md").exists()
+
+
+def test_a_second_undo_reverts_the_previous_change(tmp_path: Path, remote: Path):
+    from chatter.models import NoteChange, NoteKind
+    from chatter.vault.diff import ChangeLog
+
+    r = _clone(f"file://{remote}", tmp_path / "a")
+    (r.root / "one.md").write_text("one\n", encoding="utf-8")
+    sha1 = r.commit_and_push("chatter: note one")
+    (r.root / "two.md").write_text("two\n", encoding="utf-8")
+    sha2 = r.commit_and_push("chatter: note two")
+
+    log = ChangeLog(r)
+    log.record(NoteChange(path="one.md", kind=NoteKind.created, commit=sha1))
+    log.record(NoteChange(path="two.md", kind=NoteKind.created, commit=sha2))
+
+    log.undo_last()
+    assert not (r.root / "two.md").exists()
+    log.undo_last()
+    assert not (r.root / "one.md").exists()
