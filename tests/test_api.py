@@ -74,3 +74,36 @@ def test_gitlog_requires_no_git():
     r = client.get("/gitlog", headers=AUTH)
     assert r.status_code == 200
     assert "commits" in r.json()
+
+
+def test_chat_persists_user_message_on_existing_conversation(monkeypatch):
+    """A message sent into an existing conversation must be stored too.
+
+    The user turn was only appended in the `except FileNotFoundError` branch, so
+    it was saved only when the conversation was created on that request. Every
+    later message lost the user's side of the transcript.
+    """
+    from chatter.api import main as api_main
+
+    async def fake_run_turn(*args, **kwargs):
+        yield {"type": "text", "content": "answer"}
+
+    monkeypatch.setattr(api_main, "run_turn", fake_run_turn)
+
+    # Initialise state (vault, chats) via a route that calls ensure_state.
+    assert client.get("/config", headers=AUTH).status_code == 200
+
+    created = client.post("/conversations", headers=AUTH, json={"title": "persist"})
+    cid = created.json()["id"]
+
+    response = client.post(
+        "/chat",
+        headers=AUTH,
+        json={"message": "hello question", "conversation_id": cid},
+    )
+    assert response.status_code == 200
+
+    messages = client.get(f"/conversations/{cid}", headers=AUTH).json()["messages"]
+    roles = [(m["role"], m["content"]) for m in messages]
+    assert ("user", "hello question") in roles
+    assert ("assistant", "answer") in roles

@@ -155,7 +155,13 @@ async def chat(req: ChatRequest, _: TokenDep) -> StreamingResponse:
                 state.chats.get(cid)
             except FileNotFoundError:
                 cid = state.chats.create(req.message[:CONVERSATION_TITLE_MAX_LEN])["id"]
-                state.chats.append_message(cid, ChatMessage(role=Role.user, content=req.message))
+
+            # Always record the user turn. It used to sit inside the
+            # `except FileNotFoundError`, so it was only saved when the
+            # conversation was created on this request — every later message in
+            # an existing conversation lost the user's side, and the reloaded
+            # transcript showed only assistant replies.
+            state.chats.append_message(cid, ChatMessage(role=Role.user, content=req.message))
         async for event in run_turn(
             req.message,
             req.history,
