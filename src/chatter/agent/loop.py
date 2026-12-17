@@ -197,13 +197,27 @@ async def run_turn(
 
     for _ in range(spec.max_turns):
         streamed = False
+        emitted_text = False
         try:
             async with client.stream(input_items, tools, model=model, effort=effort) as stream:
                 async for ev in DeepSeekClient.stream_events(stream):
+                    if ev["type"] == "text" and ev.get("content"):
+                        emitted_text = True
                     yield {"type": ev["type"], "content": ev["content"]}
                 resp = await stream.get_final_response()
                 streamed = True
         except Exception:
+            # The fallback only helps when nothing has been shown yet. If deltas
+            # were already yielded, the non-streaming answer would be appended to
+            # them — the client accumulates `text` events (and the server
+            # accumulates `final_text`), so the user saw "PARTIAL " followed by
+            # the full answer, and the transcript saved both. Stop with an error
+            # so the partial text is marked incomplete instead of duplicated.
+            if emitted_text:
+                logger.exception("DeepSeek stream failed after partial text")
+                yield {"type": "error", "content": "stream interrupted before the answer completed"}
+                yield {"type": "done"}
+                return
             logger.exception("DeepSeek streaming failed; falling back to non-streaming")
             try:
                 resp = await client.create(input_items, tools, model=model, effort=effort)
