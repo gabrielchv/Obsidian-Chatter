@@ -138,9 +138,16 @@ async def config(_: TokenDep) -> dict:
     }
 
 
+# Caps on the request body: the Pydantic model had none, so a client could send
+# an arbitrarily long message or a huge history list to the model (and to the
+# vault as the stored transcript).
+MAX_MESSAGE_CHARS = 20_000
+MAX_HISTORY_ITEMS = 200
+
+
 class ChatRequest(BaseModel):
-    message: str
-    history: list[ChatMessage] = Field(default_factory=list)
+    message: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
+    history: list[ChatMessage] = Field(default_factory=list, max_length=MAX_HISTORY_ITEMS)
     model: str | None = None
     effort: str | None = None
     agent: str | None = None

@@ -155,3 +155,11 @@ def test_chat_with_a_traversal_conversation_id_is_400_before_streaming():
     assert client.get("/config", headers=AUTH).status_code == 200
     r = client.post("/chat", headers=AUTH, json={"message": "hi", "conversation_id": ".."})
     assert r.status_code == 400
+
+
+def test_chat_request_bounds_are_enforced():
+    """Unbounded message and history were accepted and forwarded to the model."""
+    too_long = "x" * 20_001
+    r = client.post("/chat", headers=AUTH, json={"message": too_long})
+    assert r.status_code == 422
+    assert client.post("/chat", headers=AUTH, json={"message": ""}).status_code == 422
