@@ -216,3 +216,21 @@ def test_a_failed_commit_still_records_and_flags_the_write(tmp_path, monkeypatch
     assert "error" in result
     assert (vault / "notes" / "a.md").is_file()
     assert len(log.list()) == 1
+
+
+def test_list_notes_skips_chats_and_node_modules(tmp_path):
+    from chatter.vault.read_tools import execute_list_notes
+
+    vault = tmp_path / "v"
+    (vault / "notes").mkdir(parents=True)
+    (vault / "Chats").mkdir()
+    (vault / "node_modules" / "pkg").mkdir(parents=True)
+    (vault / "notes" / "a.md").write_text("# A", encoding="utf-8")
+    (vault / "Chats" / "c1.md").write_text("# chat", encoding="utf-8")
+    (vault / "node_modules" / "pkg" / "README.md").write_text("pkg", encoding="utf-8")
+
+    repo = VaultRepo("", "", "main", str(vault))
+    ctx = ToolContext(index=None, repo=repo, change_log=None)
+
+    notes = execute_list_notes({}, ctx)["notes"]
+    assert notes == ["notes/a.md"]

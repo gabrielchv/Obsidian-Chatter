@@ -61,11 +61,16 @@ def execute_list_notes(args: dict, ctx: ToolContext) -> dict:
     Recurses the vault root and skips editor/metadata directories. Takes no
     arguments. Returns `{"notes": [...]}`.
     """
+    from chatter.vault.index import SKIP_DIRS
+
     notes = []
     root = ctx.repo.root.resolve()
     for p in sorted(root.rglob("*.md")):
         parts = p.relative_to(root).parts
-        if any(part in {".obsidian", ".trash", "Templates", "copilot", ".git"} for part in parts):
+        # Same skip set the index uses: `Chats` holds conversation transcripts,
+        # not notes, and `node_modules` can be huge; listing either as "notes"
+        # exposed them to the note browser.
+        if any(part in SKIP_DIRS for part in parts):
             continue
         # `rglob` follows symlinks; a link pointing outside the vault must not be
         # listed (and would otherwise be indexed too — see VaultIndex.build).
