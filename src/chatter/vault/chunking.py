@@ -83,6 +83,11 @@ def chunk_markdown(
     max_chars: int = DEFAULT_MAX_CHARS,
     overlap_chars: int = DEFAULT_OVERLAP_CHARS,
 ) -> list[Chunk]:
+    # Guard the window parameters: with overlap >= max_chars the hard-split
+    # loop advances by zero or fewer characters and never terminates.
+    max_chars = max(1, int(max_chars))
+    overlap_chars = max(0, min(int(overlap_chars), max_chars - 1))
+
     body = _strip_frontmatter(source)
     sections: list[tuple[str, list[str]]] = [("ROOT", [])]
     for line in body.splitlines():

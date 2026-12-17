@@ -37,3 +37,11 @@ def test_wikilinks_preserved_in_text():
 
 def test_empty_returns_nothing():
     assert chunk_markdown("", "e.md") == []
+
+
+def test_overlap_at_least_as_large_as_max_chars_terminates():
+    from chatter.vault.chunking import chunk_markdown
+
+    text = "# H\n\n" + ("word " * 200)
+    chunks = chunk_markdown(text, "p.md", max_chars=50, overlap_chars=100)
+    assert chunks
