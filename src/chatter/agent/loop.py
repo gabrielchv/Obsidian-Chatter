@@ -243,7 +243,16 @@ async def run_turn(
                 name = getattr(fc, "name", "unknown")
                 args = client.parse_arguments(getattr(fc, "arguments", "{}"))
                 yield {"type": "tool_start", "tool": name, "arguments": args}
-                result = await execute_tool(name, args, ctx, settings)
+                if name not in spec.tools:
+                    # The tool list handed to the model is a hint, not an
+                    # enforcement point: a `function_call` for a tool the agent
+                    # does not have still resolved through the global executor
+                    # registry. A prompt injection on a fetched page could make
+                    # the read-only `paper` agent call `create_note`/`edit_note`,
+                    # which commit and push to the vault.
+                    result = {"error": f"tool {name!r} is not available to this agent"}
+                else:
+                    result = await execute_tool(name, args, ctx, settings)
                 yield {
                     "type": "tool_result",
                     "tool": name,
