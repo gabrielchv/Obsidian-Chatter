@@ -155,6 +155,18 @@ async def chat(req: ChatRequest, _: TokenDep) -> StreamingResponse:
     ctx = state.ctx
     if client is None or ctx is None:
         raise HTTPException(status_code=500, detail="vault not configured")
+    # Validate a supplied conversation id before the response starts. An id
+    # containing `..` or `/` raised ValueError from inside the SSE generator,
+    # which had already sent `start` and then closed — the client saw a stream
+    # that ended with no `done` and no explanation.
+    if req.conversation_id:
+        try:
+            state.chats.get(req.conversation_id)
+        except FileNotFoundError:
+            pass  # a new conversation is created for this message
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail=str(err)) from err
+
     skills_dir = SKILLS_DIR if SKILLS_DIR.exists() else REPO_ROOT
     model = resolve_model(req.model, "") if req.model else None
     try:

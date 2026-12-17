@@ -147,3 +147,11 @@ def test_gitlog_limit_is_clamped(monkeypatch):
     assert captured["limit"] == 1
     client.get("/gitlog?limit=1000000", headers=AUTH)
     assert captured["limit"] == 200
+
+
+def test_chat_with_a_traversal_conversation_id_is_400_before_streaming():
+    """`conversation_id` is validated before the SSE response starts; otherwise
+    the generator raises after `start` and the client gets a truncated stream."""
+    assert client.get("/config", headers=AUTH).status_code == 200
+    r = client.post("/chat", headers=AUTH, json={"message": "hi", "conversation_id": ".."})
+    assert r.status_code == 400
