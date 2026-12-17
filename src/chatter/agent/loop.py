@@ -187,7 +187,13 @@ async def run_turn(
     _seen: set[str] = set()
 
     input_items: list[dict] = [{"role": "system", "content": system}]
-    for h in history[-HISTORY_WINDOW:]:
+    window = history[-HISTORY_WINDOW:]
+    # Some clients put the current message at the end of `history` as well as in
+    # `message` (the bundled UI used to). Sending it twice gives the model two
+    # consecutive identical user turns, so drop a trailing copy.
+    if window and window[-1].role.value == "user" and window[-1].content == message:
+        window = window[:-1]
+    for h in window:
         input_items.append({"role": h.role.value, "content": h.content})
     input_items.append({"role": "user", "content": message})
 

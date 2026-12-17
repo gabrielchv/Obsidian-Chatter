@@ -199,3 +199,33 @@ def test_history_from_previous_turns_is_kept(monkeypatch):
     contents = " ".join(str(i.get("content", "")) for i in client.requests[1])
     assert "pergunta anterior" in contents, "prior history was dropped on the continuation"
     assert "resposta anterior" in contents
+
+
+def test_current_message_is_not_duplicated_when_history_ends_with_it(monkeypatch):
+    """The bundled UI built history from `[...messages, userMsg]` and sent the
+    message separately, so the model saw the same user turn twice."""
+    from chatter.models import ChatMessage, Role
+
+    history = [
+        ChatMessage(role=Role.user, content="earlier"),
+        ChatMessage(role=Role.assistant, content="reply"),
+        ChatMessage(role=Role.user, content="now"),
+    ]
+    client = _FakeClient([_Response([_Item(type="message")])])
+
+    async def fake_execute(name, args, ctx, settings):
+        return {"ok": True}
+
+    monkeypatch.setattr(loop_mod, "execute_tool", fake_execute)
+    ctx = ToolContext(index=types.SimpleNamespace(build=lambda _root: None),
+                      repo=types.SimpleNamespace(root="."),
+                      change_log=types.SimpleNamespace())
+
+    async def collect():
+        async for _ in run_turn("now", history, client, ctx, get_settings(), "/tmp/skills", agent="chat"):
+            pass
+
+    asyncio.run(collect())
+
+    user_turns = [i for i in client.requests[0] if i.get("role") == "user"]
+    assert [u["content"] for u in user_turns] == ["earlier", "now"]

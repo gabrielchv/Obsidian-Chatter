@@ -61,7 +61,11 @@ export function useChat(token: string | undefined): UseChat {
         sources: [],
       };
       const next = [...messages, userMsg, assistantMsg];
-      const history: ChatMessage[] = next
+      // Prior turns only: the current message is sent separately as `message`,
+      // and run_turn appends it after the history. Building history from `next`
+      // included the new user message, so the model received it twice as
+      // consecutive user turns.
+      const history: ChatMessage[] = messages
         .filter((m) => m.role !== "assistant" || m.content.length > 0)
         .map((m) => ({ role: m.role, content: m.content }));
 
