@@ -163,3 +163,21 @@ def test_chat_request_bounds_are_enforced():
     r = client.post("/chat", headers=AUTH, json={"message": too_long})
     assert r.status_code == 422
     assert client.post("/chat", headers=AUTH, json={"message": ""}).status_code == 422
+
+
+def test_an_unexpected_error_in_the_stream_still_sends_done(monkeypatch):
+    """An exception after `start` used to close the SSE stream with no `done`,
+    leaving the client streaming forever."""
+    from chatter.api import main as api_main
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("unexpected")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(api_main, "run_turn", boom)
+    assert client.get("/config", headers=AUTH).status_code == 200
+
+    r = client.post("/chat", headers=AUTH, json={"message": "hi"})
+    assert r.status_code == 200
+    assert '"type": "error"' in r.text
+    assert '"type": "done"' in r.text

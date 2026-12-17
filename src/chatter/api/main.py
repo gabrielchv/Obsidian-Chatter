@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Annotated
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from chatter.agent.loop import run_turn
 from chatter.agents.registry import AGENTS
-from chatter.api.sse import event_start, sse
+from chatter.api.sse import event_done, event_error, event_start, sse
 from chatter.config import (
     DEFAULT_EFFORT,
     EFFORTS,
@@ -31,6 +32,8 @@ from chatter.vault.embeddings import make_embedder
 from chatter.vault.index import VaultIndex
 from chatter.vault.read_tools import execute_list_notes, execute_read_note
 from chatter.vault.repo import VaultRepo
+
+logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SKILLS_DIR = REPO_ROOT / "skills"
@@ -184,36 +187,50 @@ async def chat(req: ChatRequest, _: TokenDep) -> StreamingResponse:
 
     async def gen() -> AsyncGenerator[str, None]:
         yield sse(event_start())
-        cid = req.conversation_id
-        final_text = ""
-        if cid and state.chats is not None:
-            try:
-                state.chats.get(cid)
-            except FileNotFoundError:
-                cid = state.chats.create(req.message[:CONVERSATION_TITLE_MAX_LEN])["id"]
+        done_sent = False
+        try:
+            cid = req.conversation_id
+            final_text = ""
+            if cid and state.chats is not None:
+                try:
+                    state.chats.get(cid)
+                except FileNotFoundError:
+                    cid = state.chats.create(req.message[:CONVERSATION_TITLE_MAX_LEN])["id"]
 
-            # Always record the user turn. It used to sit inside the
-            # `except FileNotFoundError`, so it was only saved when the
-            # conversation was created on this request — every later message in
-            # an existing conversation lost the user's side, and the reloaded
-            # transcript showed only assistant replies.
-            state.chats.append_message(cid, ChatMessage(role=Role.user, content=req.message))
-        async for event in run_turn(
-            req.message,
-            req.history,
-            client,
-            ctx,
-            settings,
-            skills_dir,
-            model=model,
-            effort=effort,
-            agent=req.agent,
-        ):
-            if event.get("type") == "text":
-                final_text += str(event.get("content", ""))
-            yield sse(event)
-        if cid and final_text and state.chats is not None:
-            state.chats.append_message(cid, ChatMessage(role=Role.assistant, content=final_text))
+                # Always record the user turn. It used to sit inside the
+                # `except FileNotFoundError`, so it was only saved when the
+                # conversation was created on that request — every later message
+                # in an existing conversation lost the user's side, and the
+                # reloaded transcript showed only assistant replies.
+                state.chats.append_message(cid, ChatMessage(role=Role.user, content=req.message))
+            async for event in run_turn(
+                req.message,
+                req.history,
+                client,
+                ctx,
+                settings,
+                skills_dir,
+                model=model,
+                effort=effort,
+                agent=req.agent,
+            ):
+                if event.get("type") == "text":
+                    final_text += str(event.get("content", ""))
+                if event.get("type") == "done":
+                    done_sent = True
+                yield sse(event)
+            if cid and final_text and state.chats is not None:
+                state.chats.append_message(
+                    cid, ChatMessage(role=Role.assistant, content=final_text)
+                )
+        except Exception:
+            # An unexpected error (vault commit on the user turn, an index rebuild,
+            # a bug in a tool) escaped after `start` had been sent, so the stream
+            # just closed — the client was left with no `done` and no explanation.
+            logger.exception("chat stream failed")
+            if not done_sent:
+                yield sse(event_error("internal error"))
+                yield sse(event_done())
 
     return StreamingResponse(gen(), media_type="text/event-stream")
 
