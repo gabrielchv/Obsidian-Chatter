@@ -60,3 +60,21 @@ def test_delete(store: ChatStore):
 def test_get_missing_raises(store: ChatStore):
     with pytest.raises(FileNotFoundError):
         store.get("does-not-exist")
+
+
+def test_a_malformed_chat_frontmatter_does_not_break_listing(tmp_path):
+    from chatter.vault.chats import ChatStore
+    from chatter.vault.repo import VaultRepo
+
+    vault = tmp_path / "v"
+    (vault / "Chats").mkdir(parents=True)
+    (vault / "Chats" / "good.md").write_text(
+        "---\ntype: chat\ntitle: Good\ncreated: '2026-01-01'\nupdated: '2026-01-02'\n---\n\n# Good\n",
+        encoding="utf-8",
+    )
+    (vault / "Chats" / "broken.md").write_text("---\n: : not yaml [\n---\n\n# x\n", encoding="utf-8")
+
+    store = ChatStore(VaultRepo("", "", "main", str(vault)))
+
+    chats = store.list()  # must not raise
+    assert any(c["id"] == "good" for c in chats)

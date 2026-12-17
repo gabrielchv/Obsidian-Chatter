@@ -88,7 +88,12 @@ class ChatStore:
         m = _FM_RE.match(text)
         if not m:
             return {}, text
-        fm = yaml.safe_load(m.group(1)) or {}
+        try:
+            fm = yaml.safe_load(m.group(1)) or {}
+        except yaml.YAMLError:
+            # One malformed chat file must not take down `list()` (and the whole
+            # conversations endpoint) for every other conversation.
+            fm = {}
         if not isinstance(fm, dict):
             fm = {}
         return fm, text[m.end():]
