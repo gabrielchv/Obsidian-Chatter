@@ -196,3 +196,23 @@ def test_write_tools_work_when_the_vault_root_is_a_symlink(tmp_path):
 
     assert "error" not in result, result
     assert (real / "notes" / "new.md").is_file()
+
+
+def test_a_failed_commit_still_records_and_flags_the_write(tmp_path, monkeypatch):
+    """The file is written before the commit; if the commit raises, the change
+    was invisible to `/changes` and the index stayed stale."""
+    from chatter.vault.repo import VaultError
+
+    vault = tmp_path / "v"
+    vault.mkdir()
+    repo = VaultRepo("", "", "main", str(vault))
+    monkeypatch.setattr(repo, "commit_and_push", lambda msg: (_ for _ in ()).throw(VaultError("push failed")))
+    log = ChangeLog(repo)
+    ctx = ToolContext(index=None, repo=repo, change_log=log)
+
+    result = execute_create_note({"path": "notes/a", "content": "hello"}, ctx)
+
+    assert result.get("written") is True
+    assert "error" in result
+    assert (vault / "notes" / "a.md").is_file()
+    assert len(log.list()) == 1

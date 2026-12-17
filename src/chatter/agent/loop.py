@@ -266,7 +266,7 @@ async def run_turn(
                     "result": result,
                 }
                 sources = _collect_source(name, result, sources, _seen)
-                if name in WRITE_TOOLS and not result.get("error"):
+                if name in WRITE_TOOLS and (not result.get("error") or result.get("written")):
                     ctx.index.build(ctx.repo.root)
                 input_items.append(
                     {

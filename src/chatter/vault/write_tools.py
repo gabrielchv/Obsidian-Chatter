@@ -122,7 +122,23 @@ def _diff_summary(before: str, after: str) -> str:
 
 
 def _commit(ctx: ToolContext, change: NoteChange) -> dict:
-    sha = ctx.repo.commit_and_push(f"chatter: {change.kind} {change.path}")
+    try:
+        sha = ctx.repo.commit_and_push(f"chatter: {change.kind} {change.path}")
+    except Exception as e:
+        # The file is already on disk (the write happened before the commit).
+        # Raising here used to leave it written but invisible: `change_log`
+        # recorded only after a successful commit, and the index was rebuilt only
+        # when the tool result had no error — so `/changes` was empty and the
+        # note could not be found by search until the next successful write.
+        # Record it and flag it written so the index still picks it up.
+        ctx.change_log.record(change)
+        return {
+            "ok": False,
+            "written": True,
+            "path": change.path,
+            "kind": change.kind,
+            "error": f"note written but commit failed: {e}",
+        }
     change.commit = sha
     ctx.change_log.record(change)
     return {
