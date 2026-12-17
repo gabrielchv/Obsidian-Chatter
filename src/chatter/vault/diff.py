@@ -31,5 +31,18 @@ class ChangeLog:
         return out
 
     def undo_last(self) -> dict:
+        """Revert the most recent note change, not whatever commit is on top.
+
+        Every assistant message commits to the vault too (`chatter: chat ...`),
+        so HEAD is frequently a chat commit; reverting HEAD would undo the
+        conversation transcript rather than the note the user is undoing.
+        The change log records the commit sha for each note change, so revert
+        that one; fall back to the latest chatter commit if the log is empty.
+        """
+        for change in reversed(self.list()):
+            sha = change.get("commit")
+            if sha:
+                head = self.repo.revert_commit(sha)
+                return {"ok": True, "head": head}
         head = self.repo.revert_last()
         return {"ok": True, "head": head}

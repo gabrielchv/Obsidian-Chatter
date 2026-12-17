@@ -123,3 +123,28 @@ def test_undo_refuses_to_revert_a_commit_chatter_did_not_make(tmp_path: Path, re
 
     with pytest.raises(VaultError, match="not a chatter commit"):
         r.revert_last()
+
+
+def test_undo_reverts_the_last_note_change_not_a_chat_commit(tmp_path: Path, remote: Path):
+    """Chat messages create commits too, so HEAD is often a chat commit; undo
+    must revert the note change the log recorded, not the transcript."""
+    from chatter.models import NoteChange, NoteKind
+    from chatter.vault.diff import ChangeLog
+
+    r = _clone(f"file://{remote}", tmp_path / "a")
+    (r.root / "note.md").write_text("edited\n", encoding="utf-8")
+    note_sha = r.commit_and_push("chatter: note edit")
+
+    log = ChangeLog(r)
+    log.record(NoteChange(path="note.md", kind=NoteKind.edited, commit=note_sha))
+
+    # A chat message commits on top.
+    (r.root / "Chats").mkdir(exist_ok=True)
+    (r.root / "Chats" / "c1.md").write_text("# chat\n", encoding="utf-8")
+    r.commit_and_push("chatter: chat c1")
+
+    log.undo_last()
+
+    # The note edit was reverted; the chat file is still present.
+    assert not (r.root / "note.md").exists()
+    assert (r.root / "Chats" / "c1.md").exists()
